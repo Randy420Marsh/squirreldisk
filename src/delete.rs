@@ -180,7 +180,7 @@ fn run(items: &[Item], mode: &Mode, source: &Source, root: &str, p: &DeleteProgr
             match mode {
                 Mode::BackupFolder(_) => {
                     let dest = backup_root.as_ref().unwrap().join(relative_for_backup(&item.path, root));
-                    if source.is_local() && Path::new(&dest).starts_with(&item.path) {
+                    if source.is_local() && is_inside(&dest, Path::new(&item.path)) {
                         return Err("backup destination is inside the item being deleted".into());
                     }
                     p.set_phase("Backing up");
@@ -213,10 +213,7 @@ fn run(items: &[Item], mode: &Mode, source: &Source, root: &str, p: &DeleteProgr
                 }
                 (Source::Ssh { host }, _) => {
                     p.set_phase("Deleting on server");
-                    let out = run_ssh(host, &format!("rm -rf -- {} && echo SQD_OK", sh_quote(&item.path)))?;
-                    if !out.contains("SQD_OK") {
-                        return Err("remote rm failed".into());
-                    }
+                    remote_delete_result(&run_ssh(host, &remote_delete_script(&item.path))?, &item.path)?;
                 }
                 (Source::Rclone { .. }, _) => {
                     p.set_phase("Deleting from cloud");
@@ -265,6 +262,41 @@ fn simulate(items: &[Item], mode: &Mode, p: &DeleteProgress) {
         p.completed.lock().unwrap().push(item.node);
         p.done_items.fetch_add(1, Ordering::Relaxed);
     }
+}
+
+/// Deletes `path` on a server. `rm -rf` also succeeds when there is nothing
+/// by that name, so the script looks first.
+fn remote_delete_script(path: &str) -> String {
+    // the path is an argument, so it is quoted once, whatever the login shell
+    const SCRIPT: &str = r#"if [ -e "$1" ] || [ -L "$1" ]; then rm -rf -- "$1" && echo SQD_OK; else echo SQD_MISSING; fi"#;
+    format!("sh -c '{SCRIPT}' sh {}", sh_quote(path))
+}
+
+fn remote_delete_result(out: &str, path: &str) -> Result<(), String> {
+    if out.contains("SQD_OK") {
+        Ok(())
+    } else if !out.contains("SQD_MISSING") {
+        Err("remote rm failed".into())
+    } else if path.contains('\u{FFFD}') {
+        Err("nothing was deleted: the name has characters that are not valid UTF-8, delete it on the server itself".into())
+    } else {
+        Err("nothing was deleted: not found on the server, or its folder can't be read".into())
+    }
+}
+
+/// Whether `dest` (which may not exist yet) is the folder `item` or lies in
+/// it, going by where links really lead.
+fn is_inside(dest: &Path, item: &Path) -> bool {
+    if dest.starts_with(item) {
+        return true;
+    }
+    // a link is backed up as a link, so nothing can be inside it
+    if !std::fs::symlink_metadata(item).is_ok_and(|md| md.is_dir()) {
+        return false;
+    }
+    let Ok(item) = item.canonicalize() else { return false };
+    let real = dest.ancestors().find_map(|a| a.canonicalize().ok());
+    real.is_some_and(|d| d.starts_with(&item))
 }
 
 fn timestamp_day() -> String {
@@ -505,13 +537,30 @@ fn copy_all(src: &Path, dst: &Path, p: &DeleteProgress) -> Result<(), String> {
         #[cfg(unix)]
         {
             let target = std::fs::read_link(src).map_err(|e| e.to_string())?;
-            std::os::unix::fs::symlink(target, dst).map_err(|e| e.to_string())?;
+            if let Some(parent) = dst.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            std::os::unix::fs::symlink(target, dst).map_err(|e| format!("{}: {e}", src.display()))?;
+        }
+        // needs developer mode or an administrator; without it the item is
+        // kept, as its backup would lack the link
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::{symlink_dir, symlink_file, FileTypeExt};
+            let target = std::fs::read_link(src).map_err(|e| e.to_string())?;
+            if let Some(parent) = dst.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let made = if md.file_type().is_symlink_dir() { symlink_dir(target, dst) } else { symlink_file(target, dst) };
+            made.map_err(|e| format!("{}: this link can't be backed up, so nothing was deleted ({e})", src.display()))?;
         }
         return Ok(());
     }
     if md.is_dir() {
         std::fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
-        for e in std::fs::read_dir(src).map_err(|e| format!("{}: {e}", src.display()))?.flatten() {
+        for e in std::fs::read_dir(src).map_err(|e| format!("{}: {e}", src.display()))? {
+            // an entry that can't be read must not go missing from the backup
+            let e = e.map_err(|e| format!("{}: {e}", src.display()))?;
             if p.cancel.load(Ordering::Relaxed) {
                 return Err("cancelled".into());
             }
@@ -612,7 +661,7 @@ fn smb_backup(url: &str, path: &str, dest: &Path, p: &DeleteProgress) -> Result<
     let entries = crate::smb::with(&spec, |c| c.list(rel)).map_err(|e| e.to_string())?;
     for e in entries {
         if e.link {
-            continue;
+            return Err(format!("{rel}/{}: this link can't be backed up, so nothing was deleted", e.name));
         }
         smb_backup(url, &format!("{rel}/{}", e.name), &dest.join(&e.name), p)?;
     }
@@ -793,5 +842,62 @@ mod tests {
         wait(&p);
         assert_eq!(p.errors.lock().unwrap().len(), 1);
         assert!(p.completed.lock().unwrap().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_delete_tells_missing_from_deleted() {
+        let base = fake_dir("ssh");
+        let run = |path: &str| {
+            let out = Command::new("sh").arg("-c").arg(remote_delete_script(path)).output().unwrap();
+            remote_delete_result(&String::from_utf8_lossy(&out.stdout), path)
+        };
+        let odd = base.join("it's $HOME \"x\"");
+        fs::create_dir(&odd).unwrap();
+        run(&odd.to_string_lossy()).unwrap();
+        assert!(!odd.exists());
+        assert!(run(&odd.to_string_lossy()).unwrap_err().contains("not found"));
+        assert!(run(&format!("{}/bad\u{FFFD}name", base.display())).unwrap_err().contains("UTF-8"));
+        // a dangling link is there, and only the link goes
+        let link = base.join("dangling");
+        std::os::unix::fs::symlink("nowhere", &link).unwrap();
+        run(&link.to_string_lossy()).unwrap();
+        assert!(fs::symlink_metadata(&link).is_err());
+        assert!(base.join("keep.txt").exists());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_into_itself_through_a_link_is_refused() {
+        let base = fake_dir("loop");
+        let target = base.join("junk");
+        let dest = base.join("backups");
+        std::os::unix::fs::symlink(target.join("deep"), &dest).unwrap();
+        let items = vec![Item { node: 1, path: target.to_string_lossy().into(), size: 30_000 }];
+        let p = start(items, Mode::BackupFolder(dest), Source::Local, base.to_string_lossy().into());
+        wait(&p);
+        assert!(p.errors.lock().unwrap()[0].contains("inside the item"), "{:?}", p.errors.lock().unwrap());
+        assert_eq!(fs::read_dir(target.join("deep")).unwrap().count(), 1);
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_keeps_links() {
+        let base = fake_dir("links");
+        let dest = std::env::temp_dir().join(format!("sqd-test-linkdest-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dest);
+        fs::create_dir_all(&dest).unwrap();
+        let target = base.join("junk");
+        std::os::unix::fs::symlink("a.bin", target.join("alias")).unwrap();
+        let items = vec![Item { node: 1, path: target.to_string_lossy().into(), size: 30_000 }];
+        let p = start(items, Mode::BackupFolder(dest.clone()), Source::Local, base.to_string_lossy().into());
+        wait(&p);
+        assert!(p.errors.lock().unwrap().is_empty(), "{:?}", p.errors.lock().unwrap());
+        let loc = PathBuf::from(p.backup_location.lock().unwrap().clone().unwrap());
+        assert_eq!(fs::read_link(loc.join("junk/alias")).unwrap(), PathBuf::from("a.bin"));
+        fs::remove_dir_all(&base).unwrap();
+        fs::remove_dir_all(&dest).unwrap();
     }
 }

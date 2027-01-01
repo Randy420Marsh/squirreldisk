@@ -85,12 +85,38 @@ pub fn is_auth_error(e: &str) -> bool {
     e.contains("permission denied") || e.contains("passphrase") || e.contains("too many authentication failures")
 }
 
+/// Where ssh keeps the socket of a shared connection: a folder only this user
+/// can write to, never /tmp, where someone else could put a socket of their
+/// own under that name first. `None`: no suitable folder, so no sharing.
+#[cfg(unix)]
+fn control_path() -> Option<String> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    let uid = unsafe { libc::getuid() };
+    let private = |d: &std::path::Path| std::fs::metadata(d).is_ok_and(|m| m.is_dir() && m.uid() == uid && m.mode() & 0o022 == 0);
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).filter(|d| d.is_absolute());
+    let ssh_dir = crate::settings::home_dir().map(|h| h.join(".ssh"));
+    if let Some(d) = &ssh_dir {
+        let _ = std::fs::DirBuilder::new().mode(0o700).create(d);
+    }
+    [runtime, ssh_dir].into_iter().flatten().filter(|d| private(d)).find_map(|d| control_path_in(d.to_str()?))
+}
+
+/// The socket path in `dir`, if ssh can take it: %C becomes 40 characters, ssh
+/// adds 17 while connecting, and a socket path holds 103 on macOS.
+#[cfg(unix)]
+fn control_path_in(dir: &str) -> Option<String> {
+    let plain = !dir.chars().any(|c| c.is_whitespace() || matches!(c, '%' | '"' | '\'' | '\\' | '$'));
+    (plain && dir.len() + "/sqd-".len() + 40 + 17 <= 103).then(|| format!("{dir}/sqd-%C"))
+}
+
 /// Common options for ssh/scp: connection sharing (authenticate once, reuse for
 /// every later command) and, when the user gave us a secret, askpass.
 pub fn apply_ssh_options(c: &mut Command, host: &str) {
     c.args(["-o", "ConnectTimeout=12", "-o", "StrictHostKeyChecking=accept-new"]);
     #[cfg(unix)]
-    c.args(["-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/sqd-ssh-%C", "-o", "ControlPersist=600"]);
+    if let Some(path) = control_path() {
+        c.args(["-o", "ControlMaster=auto", "-o", &format!("ControlPath={path}"), "-o", "ControlPersist=600"]);
+    }
     let secret = secrets().lock().unwrap().get(host).cloned();
     match secret {
         Some(secret) => {
@@ -670,6 +696,15 @@ pub fn ssh_config_hosts() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn ssh_sockets_stay_out_of_tmp() {
+        assert_eq!(control_path_in("/run/user/1000").as_deref(), Some("/run/user/1000/sqd-%C"));
+        assert_eq!(control_path_in("/home/a b/.ssh"), None);
+        assert_eq!(control_path_in(&format!("/home/{}/.ssh", "x".repeat(60))), None);
+        assert!(!control_path().is_some_and(|p| p.starts_with("/tmp/sqd")));
+    }
 
     #[test]
     fn destinations_with_a_port() {
