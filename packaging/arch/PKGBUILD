@@ -8,9 +8,9 @@ pkgdesc='Disk usage analyzer with an animated sunburst (no-network fork)'
 arch=('x86_64' 'aarch64')
 url='https://github.com/Randy420Marsh/squirreldisk'
 license=('AGPL-3.0-only')
-# linked: alsa-lib, glibc, gcc-libs; loaded at run time: OpenGL (libglvnd)
+# linked: alsa-lib, glibc, libgcc; loaded at run time: OpenGL (libglvnd)
 # and xkbcommon, plus the libraries for X11 or Wayland
-depends=('alsa-lib' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libglvnd' 'libxkbcommon')
+depends=('alsa-lib' 'libgcc' 'glibc' 'hicolor-icon-theme' 'libglvnd' 'libxkbcommon')
 makedepends=('cargo')
 optdepends=('libxkbcommon-x11: X11 sessions'
             'libxcursor: X11 sessions'

@@ -225,18 +225,17 @@ pub fn hidden_parts(root: &Path) -> Vec<(String, u64)> {
 
 /// Is `path` the root of a volume (i.e. is the reported "hidden space" meaningful)?
 pub fn is_volume_root(path: &Path) -> bool {
-    if path.parent().is_none() {
-        return true;
-    }
+    let Some(parent) = path.parent() else { return true };
     #[cfg(unix)]
     {
-        match (device_of(path), path.parent().and_then(device_of)) {
+        match (device_of(path), device_of(parent)) {
             (Some(a), Some(b)) => a != b,
             _ => false,
         }
     }
     #[cfg(not(unix))]
     {
+        let _ = parent;
         false
     }
 }
