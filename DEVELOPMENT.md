@@ -148,12 +148,18 @@ every frame you keep for personal data.
 
 ### Icons
 
-`assets/icon/icon-1024.png` is the master, a painting with a hand-cut
-transparent edge. `squirreldisk --render-icons` makes every other size
-from it, plus the `.ico` and `.icns`. Below 64 px the icon is drawn from
-circles instead (`icon::small` in `src/icon.rs`), its rim, crown and
-acorns getting bolder as the size shrinks, and that shape list is also
-written as `icon-small.svg`. Run it again after changing either.
+`assets/icon/icon.svg` is the drawing and `assets/icon/icon-1024.png` the
+master made from it. `squirreldisk --render-icons` scales every other size
+from that one PNG, plus the `.ico` and `.icns`; there is no separate drawing
+for small sizes. After changing the drawing:
+
+```bash
+rsvg-convert -w 1024 -h 1024 assets/icon/icon.svg -o assets/icon/icon-1024.png
+cargo run --release -- --render-icons
+```
+
+The scan progress runs along the rim: keep `RIM` in `src/icon.rs` in step
+with the drawing.
 
 ### Window placement
 

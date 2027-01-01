@@ -256,7 +256,9 @@ icon is drawn from circles instead (`icon::small`): rim, crown and acorns
 get bolder as the size shrinks. `--render-icons` also writes the same shapes
 as `icon-small.svg`.
 File: `src/icon.rs`.
-Test: `icon::tests::small_icons_are_drawn`.
+Since 2.7.1 the squirrel icon replaces both: it stays readable small, so every
+size is scaled from one master again.
+Test: `icon::tests::small_icons_show_the_squirrel`.
 
 ### The home-screen logo looked grainy
 

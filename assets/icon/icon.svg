@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17a39a"/><stop offset="1" stop-color="#06434f"/></linearGradient>
+    <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9d3c"/><stop offset="1" stop-color="#ee5f1c"/></linearGradient>
+    <linearGradient id="tail" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffab45"/><stop offset="1" stop-color="#d94c14"/></linearGradient>
+    <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#c3dbe6"/><stop offset="1" stop-color="#8fb3c6"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="#04303a"/>
+  <rect x="14" y="14" width="996" height="996" rx="218" fill="#5fe0cf"/>
+  <rect x="46" y="46" width="932" height="932" rx="186" fill="url(#bg)"/>
+  <!-- tail -->
+  <path fill="url(#tail)" d="M470 868 C300 880 150 770 132 590 C118 450 190 380 176 290 C172 200 260 124 360 130 C470 136 532 226 506 316 C488 380 420 408 372 376 C400 440 372 490 372 560 C372 640 430 690 500 720 Z"/>
+  <path fill="#ffd9a0" d="M420 800 C290 780 214 690 214 580 C214 470 268 400 258 306 C256 246 306 204 362 212 C414 220 440 262 428 298 C404 268 350 276 340 326 C332 400 300 470 302 560 C304 660 350 730 420 800 Z"/>
+  <!-- body -->
+  <path fill="url(#fur)" d="M560 420 C470 470 388 590 388 716 C388 812 446 872 540 872 L770 872 C806 872 812 816 766 806 L716 796 C748 740 752 640 742 560 L760 440 Z"/>
+  <path fill="#ffe7c4" d="M690 490 C730 560 742 700 690 792 C640 780 616 700 628 610 C634 560 654 510 690 490 Z"/>
+  <!-- haunch -->
+  <path fill="none" stroke="#d94c14" stroke-width="16" stroke-linecap="round" d="M470 712 C500 640 590 626 636 682 C668 722 664 776 634 804"/>
+  <!-- ears -->
+  <path fill="#d94c14" d="M690 262 C676 200 700 150 736 122 C764 160 772 220 756 270 Z"/>
+  <path fill="url(#fur)" d="M572 300 C540 230 552 160 582 118 C634 148 668 200 674 262 Z"/>
+  <path fill="#ffd9a0" d="M598 262 C584 226 586 196 594 172 C618 192 634 222 640 250 Z"/>
+  <!-- head -->
+  <path fill="url(#fur)" d="M540 370 C540 286 606 234 688 234 C776 234 820 288 842 338 C862 350 880 366 876 388 C870 440 800 486 704 490 C606 492 540 446 540 370 Z"/>
+  <path fill="#ffe7c4" d="M876 392 C866 442 800 486 704 490 C690 440 740 404 800 404 C832 404 856 404 876 392 Z"/>
+  <ellipse cx="860" cy="362" rx="24" ry="19" fill="#3a1620"/>
+  <circle cx="738" cy="342" r="35" fill="#3a1620"/>
+  <circle cx="750" cy="329" r="12" fill="#fff"/>
+  <!-- disk -->
+  <circle cx="790" cy="628" r="128" fill="#04303a"/>
+  <circle cx="790" cy="628" r="114" fill="url(#plate)"/>
+  <circle cx="790" cy="628" r="42" fill="#04303a"/>
+  <circle cx="790" cy="628" r="20" fill="#ffc94d"/>
+  <!-- arm -->
+  <path fill="none" stroke="#c9440f" stroke-width="82" stroke-linecap="round" stroke-linejoin="round" d="M606 560 C620 640 660 668 716 664"/>
+  <path fill="none" stroke="#ff8f34" stroke-width="62" stroke-linecap="round" stroke-linejoin="round" d="M606 556 C620 636 660 664 716 660"/>
+</svg>

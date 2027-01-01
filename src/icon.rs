@@ -1,15 +1,9 @@
-//! The app icon: an oak with a spectrum of acorns in a gold-rimmed disc.
-//! It is a painting, so the master is a 1024 px PNG with transparent corners
-//! (`assets/icon/icon-1024.png`); every other icon file is scaled from it by
-//! [`write_assets`]. The binary carries the 512 px copy for the window icon,
-//! the home screen and the animated macOS Dock tile, where a scan's progress
-//! runs round the gold rim.
-//!
-//! Below 64 px the painting is only a coloured blob, so small icons are a
-//! drawn version instead ([`small`]): the same disc and rim with the oak as
-//! a few bold shapes, its crown and acorns growing as the icon shrinks so
-//! that they still read at 16 px. `--render-icons` also writes it as
-//! `icon-small.svg`.
+//! The app icon: a squirrel holding a disk, in a teal tile with a mint rim.
+//! The master is the drawing `assets/icon/icon.svg` and its 1024 px PNG
+//! (`icon-1024.png`); every other icon file, down to 16 px, is scaled from
+//! that one PNG by [`write_assets`]. The binary carries the 512 px copy for
+//! the window icon, the home screen and the animated macOS Dock tile, where
+//! a scan's progress runs round the rim.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use tiny_skia::{Color, FilterQuality, LineCap, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
@@ -20,7 +14,7 @@ const ART: &[u8] = include_bytes!("../assets/icon/icon-512.png");
 /// What the rim shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ring {
-    /// Default look: the plain gold rim.
+    /// Default look: the plain rim.
     Full,
     /// Scan progress, 0.0 – 1.0, filling the rim clockwise from the top.
     Progress(f32),
@@ -31,7 +25,7 @@ pub enum Ring {
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
     pub ring: Ring,
-    /// Sway of the disc in degrees, about its centre.
+    /// Sway of the icon in degrees, about its centre.
     pub wobble: f32,
     /// Vertical hop in canvas units of 100 (negative = up).
     pub hop: f32,
@@ -41,9 +35,10 @@ impl Frame {
     pub const IDLE: Frame = Frame { ring: Ring::Full, wobble: 0.0, hop: 0.0 };
 }
 
-/// The middle of the gold rim and its width, in canvas units of 100.
-const RIM: (f32, f32) = (45.0, 3.2);
-const LIT: [u8; 3] = [0x9c, 0xff, 0xc4];
+/// The rim, as in `icon.svg`: how far its middle is from the edge, its
+/// corner radius there and its width, in canvas units of 100.
+const RIM: (f32, f32, f32) = (2.93, 19.73, 3.2);
+const LIT: [u8; 3] = [0xff, 0xc9, 0x4d];
 
 fn art() -> &'static Pixmap {
     static ART_PM: std::sync::OnceLock<Pixmap> = std::sync::OnceLock::new();
@@ -77,104 +72,44 @@ fn scaled(src: &Pixmap, size: u32) -> Pixmap {
     out
 }
 
-/// The drawn icon is used below this size.
-const SMALL_BELOW: u32 = 64;
-
-/// A filled circle: centre, radius (canvas units of 100) and colour.
-type Dot = (f32, f32, f32, [u8; 3]);
-
-/// The drawn icon's shapes, painted in order, for an icon `size` px wide:
-/// the smaller the icon, the thicker the rim and the bigger the crown and
-/// acorns.
-fn small_shapes(size: u32) -> Vec<Dot> {
-    // 0 at 16 px, 1 at 64 px
-    let g = ((size as f32 - 16.0) / 48.0).clamp(0.0, 1.0);
-    let rim = 7.0 - 3.0 * g;
-    let crown = 38.5 - 5.5 * g - rim / 2.0;
-    let mut d: Vec<Dot> = vec![
-        (50.0, 50.0, 50.0, [0x2a, 0x15, 0x4f]),
-        (50.0, 50.0, 49.0 - 1.0 * g, [0xf0, 0xb0, 0x42]),
-        (50.0, 50.0, 49.0 - rim, [0x3d, 0x22, 0x75]),
-    ];
-    // the crown: lobes round a middle, outlined in dark green, lit from the top left
-    let lobes = |grow: f32, dx: f32, dy: f32, colour: [u8; 3], d: &mut Vec<Dot>| {
-        let r = crown * 0.62;
-        d.push((50.0 + dx, 50.0 + dy, r + grow, colour));
-        for k in 0..8 {
-            let a = (k as f32 + 0.5) * std::f32::consts::TAU / 8.0;
-            d.push((50.0 + dx + crown * 0.6 * a.sin(), 50.0 + dy - crown * 0.6 * a.cos(), crown * 0.4 + grow, colour));
-        }
-    };
-    lobes(2.2, 0.0, 0.0, [0x10, 0x5a, 0x3c], &mut d);
-    lobes(0.0, 0.0, 0.0, [0x22, 0xa8, 0x55], &mut d);
-    lobes(-crown * 0.2, -crown * 0.08, -crown * 0.1, [0x45, 0xcf, 0x6a], &mut d);
-    // acorns: three big ones on the smallest icons, six from 32 px
-    let acorns: &[(f32, f32, [u8; 3])] = if size < 32 {
-        &[(-0.38, -0.3, [0xff, 0x4d, 0x5e]), (0.4, -0.12, [0xff, 0xd2, 0x3b]), (-0.05, 0.45, [0x3d, 0x9b, 0xff])]
-    } else {
-        &[
-            (-0.42, -0.3, [0xff, 0x4d, 0x5e]),
-            (0.2, -0.5, [0xff, 0x9a, 0x2e]),
-            (0.5, 0.05, [0xff, 0xd2, 0x3b]),
-            (0.15, 0.48, [0x3d, 0x9b, 0xff]),
-            (-0.4, 0.32, [0xb4, 0x5c, 0xff]),
-            (0.0, -0.02, [0x2e, 0xe0, 0xd8]),
-        ]
-    };
-    let r = if size < 32 { 7.5 } else { 7.0 - 1.5 * g };
-    for &(x, y, c) in acorns {
-        let (x, y) = (50.0 + x * crown, 50.0 + y * crown);
-        if size < 40 {
-            d.push((x, y, r, c));
-        } else {
-            // the nut, then its brown cap over the top
-            d.push((x, y, r + 1.2, [0x10, 0x3a, 0x2c]));
-            d.push((x, y + r * 0.15, r, c));
-            d.push((x, y - r * 0.45, r * 0.72, [0x7a, 0x45, 0x22]));
+/// The rim's middle line as points, clockwise from the middle of the top
+/// edge, each with how far along the line it is (0 to 1).
+fn rim_points() -> Vec<(f32, f32, f32)> {
+    let (edge, r, _) = RIM;
+    let (lo, hi) = (edge + r, 100.0 - edge - r);
+    let mut pts = vec![(50.0, edge)];
+    // top right, bottom right, bottom left, top left; from `a` a quarter turn on
+    for (cx, cy, a) in [(hi, lo, 0.0), (hi, hi, 0.25), (lo, hi, 0.5), (lo, lo, 0.75)] {
+        for i in 0..=16 {
+            let t = (a + i as f32 / 64.0) * std::f32::consts::TAU;
+            pts.push((cx + r * t.sin(), cy - r * t.cos()));
         }
     }
-    d
-}
-
-/// The drawn icon at `size` px: painted four times as big and scaled down,
-/// so its edges are smooth even at 16 px.
-fn small(size: u32) -> Pixmap {
-    let big = size * 4;
-    let mut pm = Pixmap::new(big, big).expect("icon size");
-    let k = big as f32 / 100.0;
-    for (x, y, r, c) in small_shapes(size) {
-        let mut paint = Paint::default();
-        paint.set_color_rgba8(c[0], c[1], c[2], 255);
-        paint.anti_alias = true;
-        if let Some(p) = PathBuilder::from_circle(x, y, r) {
-            pm.fill_path(&p, &paint, tiny_skia::FillRule::Winding, Transform::from_scale(k, k), None);
-        }
+    pts.push((50.0, edge));
+    let mut along = 0.0;
+    let mut out = vec![(50.0, edge, 0.0)];
+    for w in pts.windows(2) {
+        along += (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+        out.push((w[1].0, w[1].1, along));
     }
-    scaled(&pm, size)
+    out.iter_mut().for_each(|p| p.2 /= along);
+    out
 }
 
-/// The drawn icon as an SVG, as it looks at `size` px.
-fn small_svg(size: u32) -> String {
-    let mut s = String::from("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">\n");
-    for (x, y, r, c) in small_shapes(size) {
-        s += &format!("  <circle cx=\"{x:.2}\" cy=\"{y:.2}\" r=\"{r:.2}\" fill=\"#{:02x}{:02x}{:02x}\"/>\n", c[0], c[1], c[2]);
-    }
-    s + "</svg>\n"
-}
-
-/// The icon without its frame at `size` px: the drawn one when small,
-/// otherwise the painting from `master`.
-fn disc(master: &Pixmap, size: u32) -> Pixmap {
-    if size < SMALL_BELOW { small(size) } else { scaled(master, size) }
-}
-
-/// An arc of the rim from `start` to `end`, in turns clockwise from the top.
+/// The part of the rim from `start` to `end`, in turns clockwise from the top.
 fn arc(start: f32, end: f32) -> Option<tiny_skia::Path> {
+    let rim = rim_points();
+    let at = |turn: f32| {
+        let t = if turn == 1.0 { 1.0 } else { turn.rem_euclid(1.0) };
+        let i = rim.iter().position(|p| p.2 >= t).unwrap_or(rim.len() - 1).max(1);
+        let (a, b) = (rim[i - 1], rim[i]);
+        let k = if b.2 > a.2 { (t - a.2) / (b.2 - a.2) } else { 0.0 };
+        (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)
+    };
     let mut pb = PathBuilder::new();
-    let steps = ((end - start).abs() * 96.0).ceil().max(2.0) as usize;
+    let steps = ((end - start).abs() * 160.0).ceil().max(2.0) as usize;
     for i in 0..=steps {
-        let a = (start + (end - start) * i as f32 / steps as f32) * std::f32::consts::TAU;
-        let (x, y) = (50.0 + RIM.0 * a.sin(), 50.0 - RIM.0 * a.cos());
+        let (x, y) = at(start + (end - start) * i as f32 / steps as f32);
         if i == 0 { pb.move_to(x, y) } else { pb.line_to(x, y) }
     }
     pb.finish()
@@ -184,14 +119,14 @@ fn arc(start: f32, end: f32) -> Option<tiny_skia::Path> {
 /// a 824/1024 body with transparent margins; window icons use the full size).
 pub fn render(size: u32, frame: Frame, inset: bool) -> Pixmap {
     let body = if inset { (size as f32 * 824.0 / 1024.0).round() as u32 } else { size };
-    let disc = disc(art(), body);
+    let tile = scaled(art(), body);
     let mut pm = Pixmap::new(size, size).expect("icon size");
     let off = (size - body) as f32 / 2.0;
     let c = size as f32 / 2.0;
     let unit = body as f32 / 100.0;
     let at = Transform::from_translate(off, off + frame.hop * unit).post_concat(Transform::from_rotate_at(frame.wobble, c, c));
     let quality = if frame.wobble == 0.0 { FilterQuality::Nearest } else { FilterQuality::Bilinear };
-    pm.draw_pixmap(0, 0, disc.as_ref(), &PixmapPaint { quality, ..PixmapPaint::default() }, at, None);
+    pm.draw_pixmap(0, 0, tile.as_ref(), &PixmapPaint { quality, ..PixmapPaint::default() }, at, None);
     let lit = match frame.ring {
         Ring::Full => None,
         Ring::Progress(f) => Some((0.0, f.clamp(0.0, 1.0))),
@@ -201,7 +136,7 @@ pub fn render(size: u32, frame: Frame, inset: bool) -> Pixmap {
         let mut paint = Paint::default();
         paint.set_color(Color::from_rgba8(LIT[0], LIT[1], LIT[2], 235));
         paint.anti_alias = true;
-        let stroke = Stroke { width: RIM.1, line_cap: LineCap::Round, ..Stroke::default() };
+        let stroke = Stroke { width: RIM.2, line_cap: LineCap::Round, ..Stroke::default() };
         pm.stroke_path(&p, &paint, &stroke, Transform::from_scale(unit, unit).post_concat(at), None);
     }
     pm
@@ -274,7 +209,7 @@ fn inset(master: &Pixmap, size: u32) -> Pixmap {
     let body = (size as f32 * 824.0 / 1024.0).round() as u32;
     let mut pm = Pixmap::new(size, size).expect("icon size");
     let off = ((size - body) / 2) as i32;
-    pm.draw_pixmap(off, off, disc(master, body).as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    pm.draw_pixmap(off, off, scaled(master, body).as_ref(), &PixmapPaint::default(), Transform::identity(), None);
     pm
 }
 
@@ -286,7 +221,7 @@ pub fn write_assets(dir: &std::path::Path) -> std::io::Result<()> {
     if master.width() != 1024 || master.height() != 1024 {
         return Err(bad(&"must be 1024×1024"));
     }
-    let png_at = |s: u32| disc(&master, s).encode_png().map_err(|e| bad(&e));
+    let png_at = |s: u32| scaled(&master, s).encode_png().map_err(|e| bad(&e));
     for s in [16u32, 32, 48, 64, 128, 256, 512] {
         std::fs::write(dir.join(format!("icon-{s}.png")), png_at(s)?)?;
     }
@@ -311,7 +246,6 @@ pub fn write_assets(dir: &std::path::Path) -> std::io::Result<()> {
     }
     std::fs::write(dir.join("SquirrelDisk.ico"), ico)?;
     std::fs::write(dir.join("SquirrelDisk.icns"), icns(&master))?;
-    std::fs::write(dir.join("icon-small.svg"), small_svg(32))?;
     Ok(())
 }
 
@@ -325,7 +259,7 @@ mod tests {
             for inset in [true, false] {
                 let pm = render(64, f, inset);
                 assert_eq!(pm.width(), 64);
-                // the disc is opaque, the corner outside it transparent
+                // the tile is opaque, the corner outside it transparent
                 assert_eq!(pm.pixel(32, 32).unwrap().alpha(), 255);
                 assert_eq!(pm.pixel(0, 0).unwrap().alpha(), 0);
             }
@@ -336,7 +270,7 @@ mod tests {
     fn progress_lights_the_rim() {
         // the top of the rim lights up once progress starts, the bottom only past half
         let px = |f: Frame, y: u32| render(200, f, false).pixel(100, y).unwrap().demultiply();
-        let (top, bottom) = (200 / 2 - 90, 200 / 2 + 90);
+        let (top, bottom) = (6, 194);
         assert_ne!(px(scanning_frame(Some(0.3), 0.0), top), px(Frame::IDLE, top));
         assert_eq!(px(scanning_frame(Some(0.3), 0.0), bottom), px(Frame::IDLE, bottom));
         assert_ne!(px(scanning_frame(Some(0.6), 0.0), bottom), px(Frame::IDLE, bottom));
@@ -352,14 +286,24 @@ mod tests {
         }
     }
 
+    /// Every size is the same picture: orange squirrel, teal tile, even at 16 px.
     #[test]
-    fn small_icons_are_drawn() {
-        for s in [16, 24, 32, 48] {
-            let pm = disc(art(), s);
-            assert_eq!(pm.pixel(0, 0).unwrap().alpha(), 0);
-            assert_eq!(pm.pixel(s / 2, s / 2).unwrap().alpha(), 255);
+    fn small_icons_show_the_squirrel() {
+        for s in [16, 24, 32, 48, 256] {
+            let pm = scaled(art(), s);
+            let at = |x: f32, y: f32| pm.pixel((x * s as f32) as u32, (y * s as f32) as u32).unwrap().demultiply();
+            let (fur, tile) = (at(0.46, 0.72), at(0.5, 0.9));
+            assert!(fur.red() > 200 && fur.red() > fur.blue() + 100, "{s}: {fur:?}");
+            assert!(tile.blue() > tile.red() + 40, "{s}: {tile:?}");
         }
-        assert!(small_svg(32).matches("<circle").count() > 30);
+    }
+
+    #[test]
+    fn rim_runs_once_round() {
+        let rim = rim_points();
+        assert!(rim.windows(2).all(|w| w[1].2 >= w[0].2));
+        let at = |t: f32| *rim.iter().min_by(|a, b| (a.2 - t).abs().total_cmp(&(b.2 - t).abs())).unwrap();
+        assert!(at(0.25).0 > 90.0 && at(0.5).1 > 90.0 && at(0.75).0 < 10.0);
     }
 
     #[test]
