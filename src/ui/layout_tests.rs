@@ -23,15 +23,18 @@ enum Scene {
     Home,
     Session,
     Delete,
+    DeleteForGood,
     Settings,
     Ssh,
     Cloud,
     Dupes,
     DupesPreview,
     Folder,
+    CleanupPick,
+    Cleanup,
 }
 
-const SCENES: &[Scene] = &[Scene::Home, Scene::Session, Scene::Delete, Scene::Settings, Scene::Ssh, Scene::Cloud, Scene::Dupes, Scene::DupesPreview, Scene::Folder];
+const SCENES: &[Scene] = &[Scene::Home, Scene::Session, Scene::Delete, Scene::DeleteForGood, Scene::Settings, Scene::Ssh, Scene::Cloud, Scene::Dupes, Scene::DupesPreview, Scene::Folder, Scene::CleanupPick, Scene::Cleanup];
 
 /// A folder with folders in it, one with a long name, for the folder browser.
 fn folders() -> std::path::PathBuf {
@@ -92,6 +95,26 @@ impl Harness {
             Scene::Delete => {
                 a.screen = Screen::Session(0);
                 a.open_delete_confirm(0);
+            }
+            Scene::DeleteForGood => {
+                a.screen = Screen::Session(0);
+                a.open_delete_confirm(0);
+                if let Some(Modal::ConfirmDelete { mode, .. }) = a.modal.as_mut() {
+                    *mode = 1;
+                }
+            }
+            Scene::CleanupPick | Scene::Cleanup => {
+                a.open_cleanup();
+                a.cleanup.as_mut().unwrap().target = matches!(scene, Scene::Cleanup).then(|| a.sessions[0].target.clone());
+                // the demo's made-up disk matches no rule here: mark some of its folders
+                use crate::cleanup::{Hit, Matches, What};
+                let s = &mut a.sessions[0];
+                let t = s.tree.read().unwrap();
+                let hits = t.sorted_children(0).into_iter().flat_map(|c| t.sorted_children(c)).take(18).enumerate();
+                let found = Matches::new(hits.map(|(i, node)| Hit { node, rule: i as u32, what: What::ALL[i % What::ALL.len()] }).collect(), &t);
+                assert!(found.hits.len() > 6);
+                drop(t);
+                s.junk.found = Some(Arc::new(found));
             }
             Scene::Settings => a.open_modal(Modal::Settings),
             Scene::Folder => a.open_modal(Modal::Folder(Box::new(crate::ui::pick::FolderPick::at(folders(), false)))),

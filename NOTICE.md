@@ -12,6 +12,17 @@ every change in detail, with its date.
 
 ## Changes in this fork
 
+### 2027-01-01: 2.7.1 (based on upstream 2.7.0)
+
+- Merged upstream 2.7.0, without its updater, sponsor pictures and Apple
+  signing script, and with this fork's changes kept.
+- A new logo and icon, a squirrel holding a disk (`assets/icon/`,
+  `src/icon.rs`), made for this fork. Every size is scaled from one master.
+- The home screen and "Free up space" fit narrow windows and touch screens
+  (`src/ui/home.rs`, `src/ui/cleanup.rs`), with Finnish texts.
+- The warning about deleting for good comes first in the delete dialog, so it
+  shows on short windows too (`src/ui/modals.rs`).
+
 ### 2026-10-23
 
 - Windows (SMB 1/2/3) shares can be scanned directly, with the app's own

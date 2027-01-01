@@ -1,6 +1,33 @@
-## SquirrelDisk 2.6.2 (no-network fork)
+## SquirrelDisk 2.7.1 (no-network fork)
 
-This is [Randy420Marsh/squirreldisk](https://github.com/Randy420Marsh/squirreldisk), a modified version of [SquirrelDisk](https://github.com/adileo/squirreldisk) 2.6.1 by Adileo Barone. It is licensed under the AGPL-3.0, like the original. [NOTICE.md](https://github.com/Randy420Marsh/squirreldisk/blob/main/NOTICE.md) lists what was changed.
+This is [Randy420Marsh/squirreldisk](https://github.com/Randy420Marsh/squirreldisk), a modified version of [SquirrelDisk](https://github.com/adileo/squirreldisk) 2.7.0 by Adileo Barone. It is licensed under the AGPL-3.0, like the original. [NOTICE.md](https://github.com/Randy420Marsh/squirreldisk/blob/main/NOTICE.md) lists what was changed.
+
+### New in 2.7.1
+
+- **A new logo: a squirrel holding a disk.** One high-resolution drawing, and every icon size is made from it.
+- **Everything from SquirrelDisk 2.7.0** that fits a no-network build, listed below. Left out: the updater, the sponsor pictures, and Apple signing, which needs the original author's certificate.
+- The new "Free up space" screen also works on phones, small screens and touch, and in Finnish.
+
+### From SquirrelDisk 2.7.0
+
+- **Free up space.** A new tool on the home screen scans a disk or a folder and lists the caches, logs, temporary files, crash reports and build leftovers (`node_modules`, `target`, `.venv`, Xcode's DerivedData…) that apps make again, grouped by kind with their size. What is safe to remove is ticked already; what may hold something you want, like the Trash or Xcode archives, is marked "check first" and left for you to choose. Delete them, or gather them in the chart to look first; nothing goes without your confirmation, and protected places are never touched. On Windows it knows the caches and logs of more than 1,600 programs.
+- **Striped where it can be cleaned.** In the chart, slices and tiles that can be cleaned are drawn with stripes, and resting the pointer on one says what it is. Turn it off in Settings with "Stripe what can be cleaned".
+- **Rescan a folder.** Right-click a folder and choose "Rescan", or press ⌘R (Ctrl+R on Windows and Linux) to scan the folder on screen again, without rescanning the whole disk. Thanks paymog!
+- **macOS: Full Disk Access in one step.** Before a scan, SquirrelDisk explains how to give it Full Disk Access and opens the right page of System Settings, so macOS stops asking for every protected folder. "Scan without it" works as before; the reminder shows until access is on. Thanks everm1nd!
+- **A calmer home screen.** Softer colors that mean something (blue for internal disks, amber for removable ones), quiet buttons, and each disk's usage as a thin line along the bottom of its card: when a disk is nearly full, its free space turns amber. The cards to scan a folder, a server or cloud storage take half the room.
+- **Full path on hover.** Rest the pointer on a slice or a tile for a moment to see its full path; a long one is shortened in the middle, keeping the file name. Thanks damjanuzelac for asking!
+- Fixed: on Linux, a crash when a folder had Chinese or Korean names and the system font was a variable Noto CJK font (Fedora and others). A system font SquirrelDisk can't read is now skipped instead of closing the app. Thanks MagHz for the detailed report, and dajiaohuang and sscoob for the fix!
+- Fixed: on Windows, 简 and other Simplified Chinese characters showed as empty boxes when the app was in Japanese. Thanks sscoob!
+- Fixed: on Windows, some of the deletion safeguards never applied: the folders in your user folder (Documents, Desktop, Downloads, Pictures, AppData) and paths written as `\\?\C:\…` or with `..`. They are now protected however the path is written, and Windows' own folders are protected even when Windows isn't on C:. Thanks sscoob!
+- Fixed: on Windows, "Scan with SquirrelDisk" in the folder menu showed an "access denied" message, and on a drive it did nothing. The menu entry is corrected by itself when SquirrelDisk starts. Thanks kiwivda for the report and the diagnosis, and sanketlakhera!
+- Fixed: on Windows, "Show in file manager" opened Documents instead of showing the file, for paths with spaces or commas. Thanks Ykulvaarlck for the report and sscoob!
+- Fixed: on Linux, a broken audio output could fill the disk with "audio stream error" messages. SquirrelDisk now opens the audio output only to play a sound (sounds are off by default) and closes it after 30 seconds of silence, so Bluetooth headphones are no longer held by it either. Thanks asmerovski for the report and sbellity!
+- **Every letter in the app's own font.** Russian, Ukrainian, Polish, Turkish and Vietnamese no longer borrow some letters from a system font, so titles and buttons stay bold and words don't mix two fonts. Buttons on the home screen widen to fit longer words, and many Russian labels read more naturally. Thanks isaymon!
+- On Windows, Task Manager and the file's Properties now show SquirrelDisk with its version, instead of `squirreldisk.exe`. Thanks kiwivda!
+- The right-click menu is now as wide as its longest item, so long translations are no longer cut off. Thanks Romnet!
+- SquirrelDisk now writes a short `last-launch.log` in its settings folder (graphics driver, startup errors), to help track down a blank window on some Windows PCs.
+
+### What this fork adds
 
 - **No network requests of its own.** There is no update check, no sponsor list, no usage reporting and no rclone download. The app only connects to a server when you start a scan over SSH, SMB or rclone. It never updates itself: new versions are on this page.
 - **The interface scales with the window.** Ctrl + / Ctrl − change the size, and Ctrl 0 resets it (⌘ on macOS). Your choice is remembered.
@@ -13,12 +40,11 @@ This is [Randy420Marsh/squirreldisk](https://github.com/Randy420Marsh/squirreldi
 - Fixed: backup over SSH failed with OpenSSH 9 and later, and on names with `[` or `*`.
 - **Small screens, portrait and touch.** The window can be as small as 320x320 and turned either way up, from a phone-sized screen or a Raspberry Pi HyperPixel to a monitor on its side. Narrow windows get their own arrangement of the home page, the duplicate finder and the dialogs, and lists scroll with a finger. Automated tests check every screen at those sizes on every platform.
 - **The window opens in the middle of your screen** on Linux X11 with more than one monitor.
-- **A new icon**, with simpler versions drawn for small sizes so it still reads at 16 px.
 - **Easier on the GPU and battery.** The window draws only while something moves, at most 60 frames a second, and almost nothing while idle.
 - **The AppImage joins the menu and the dock.** On first run it adds itself to the applications menu, follows the file when you move it, and keeps the `squirreldisk` command working after a move or an update. It has a title bar on GNOME Wayland, and programs it opens no longer get its bundled libraries.
 - New packages for Ubuntu 24.04, Ubuntu 26.04, Arch Linux, 64-bit ARM Linux and the Raspberry Pi (Debian 13 trixie, arm64).
 
-Everything else is as in upstream 2.6.1.
+Everything else is as in upstream 2.7.0.
 
 ### Downloads
 - **macOS 11 or later:** `SquirrelDisk-macOS.dmg` (Apple silicon and Intel). Open it and drag SquirrelDisk to Applications.

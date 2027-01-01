@@ -153,6 +153,8 @@ impl App {
             Modal::Folder(f) => self.folder_modal(ctx, f),
             Modal::Smb(f) => self.smb_modal(ctx, f),
             Modal::Licenses { scroll } => self.licenses_modal(ctx, scroll),
+            #[cfg(target_os = "macos")]
+            Modal::FullDiskAccess { target, checked } => self.full_disk_access_modal(ctx, target, checked),
         };
         // a modal may have opened another one
         if self.modal.is_none() {
@@ -327,6 +329,67 @@ impl App {
             return None;
         }
         Some(Modal::Update { scroll, content_h })
+    }
+
+    /// macOS: how to give Full Disk Access, so the scan doesn't stop at a
+    /// permission prompt for every protected folder. "Scan without it" goes
+    /// on as before, prompts included.
+    #[cfg(target_os = "macos")]
+    fn full_disk_access_modal(&mut self, ctx: &egui::Context, target: Target, mut checked: Instant) -> Option<Modal> {
+        let theme = self.theme.clone();
+        // turning it on can take effect without a relaunch: keep checking
+        if checked.elapsed() > std::time::Duration::from_secs(1) {
+            checked = Instant::now();
+            if super::macos::has_full_disk_access() {
+                self.toasts.push(tr("Full Disk Access is on").into(), theme.accent);
+                self.begin_session(target);
+                return None;
+            }
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        let (mut open, mut skip, mut close) = (false, false, false);
+        let bd = modal_frame(ctx, self.modal_opened, Vec2::new(580.0, 430.0), &theme, |ui, card| {
+            title(ui, card, tr("Give SquirrelDisk Full Disk Access"), None, &theme);
+            close = close_button(ui, card, &theme);
+            let x0 = card.left() + 28.0;
+            let w = card.width() - 56.0;
+            let mut y = card.top() + 70.0;
+            let intro = tr("Without it, macOS asks again for each protected folder the scan reaches, like Desktop, Documents, Downloads or other apps' data. With it, SquirrelDisk sees the whole disk in one go.");
+            y += wrapped(ui, Pos2::new(x0, y), w, intro, font(13.0), theme.text_dim) + 20.0;
+            let steps = [
+                tr("Click Open System Settings below."),
+                tr("In the Full Disk Access list, turn on SquirrelDisk. If it isn't there, click + and choose it from Applications."),
+                tr("If macOS asks, choose Quit & Reopen, then start the scan again."),
+            ];
+            for (k, step) in steps.iter().enumerate() {
+                let c = Pos2::new(x0 + 11.0, y + 10.0);
+                ui.painter().circle_filled(c, 11.0, theme.accent);
+                ui.painter().text(c, Align2::CENTER_CENTER, (k + 1).to_string(), bold(12.0), Color32::WHITE);
+                y += wrapped(ui, Pos2::new(x0 + 34.0, y + 1.0), w - 34.0, step, font(13.0), theme.text).max(22.0) + 14.0;
+            }
+            let note = tr("This reminder shows before every scan until Full Disk Access is on.");
+            wrapped(ui, Pos2::new(x0, y + 4.0), w, note, font(12.0), theme.text_faint);
+            let p = ui.painter();
+            let label_w = |s: &str| p.layout_no_wrap(s.to_string(), bold(13.0), theme.text).size().x + 52.0;
+            let ow = label_w(tr("Open System Settings")).clamp(170.0, w * 0.6);
+            let sw = label_w(tr("Scan without it")).clamp(130.0, w - ow - 12.0);
+            let b = Rect::from_min_size(Pos2::new(card.right() - 28.0 - ow, card.bottom() - 60.0), Vec2::new(ow, 36.0));
+            open = widgets::button(ui, b, Id::new("fda-open"), tr("Open System Settings"), Some(Icon::Gear), BtnStyle::Primary, &theme).clicked();
+            let s = Rect::from_min_size(Pos2::new(b.left() - 12.0 - sw, card.bottom() - 60.0), Vec2::new(sw, 36.0));
+            skip = widgets::button(ui, s, Id::new("fda-skip"), tr("Scan without it"), None, BtnStyle::Ghost, &theme).clicked();
+        });
+        if open {
+            super::macos::open_full_disk_access_settings();
+        }
+        if skip {
+            self.begin_session(target);
+            return None;
+        }
+        if close || bd {
+            None
+        } else {
+            Some(Modal::FullDiskAccess { target, checked })
+        }
     }
 
     fn error_modal(&mut self, ctx: &egui::Context, t: String, message: String) -> Option<Modal> {
@@ -511,7 +574,7 @@ impl App {
                 };
                 let lb = Rect::from_min_size(at + Vec2::new(0.0, 6.0), Vec2::new(cw, 32.0));
                 lang_btn = lb;
-            if widgets::button(ui, lb, Id::new("lang-btn"), &current, Some(Icon::Forward), BtnStyle::Subtle, &theme).clicked() {
+                if widgets::select(ui, lb, Id::new("lang-btn"), &current, picker, &theme).clicked() {
                     picker = !picker;
                 }
                 y += row_h;
@@ -554,10 +617,11 @@ impl App {
                 }
                 y += row_h;
 
-                let rows: [(&str, &str, u8); 3] = [
+                let rows: [(&str, &str, u8); 4] = [
                     (tr("Sound effects"), tr("Plops, crunches and a little fanfare"), 0),
                     (tr("Shader effects"), tr("GPU-rendered, anti-aliased segments (turn off on very old GPUs)"), 1),
                     (tr("Watch for changes"), tr("Update the chart when files change on disk"), 2),
+                    (tr("Stripe what can be cleaned"), tr("Caches, logs and leftovers that apps make again"), 7),
                 ];
                 for (label, sub, k) in rows {
                     let r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 44.0));
@@ -569,7 +633,8 @@ impl App {
                     let v = match k {
                         0 => &mut s.sound,
                         1 => &mut s.shader_fx,
-                        _ => &mut s.watch_fs,
+                        2 => &mut s.watch_fs,
+                        _ => &mut s.cleanup_stripes,
                     };
                     widgets::toggle(ui, tgl, Id::new(("set-toggle", k)), v, &theme);
                     y += 46.0;
@@ -629,6 +694,24 @@ impl App {
                     }
                 }
                 y += 50.0;
+
+                // the legal notice the AGPL asks every interactive interface to show
+                y += 6.0;
+                ui.painter().line_segment([Pos2::new(x0, y), Pos2::new(x0 + w, y)], Stroke::new(1.0, with_alpha(theme.stroke, 0.5)));
+                y += 14.0;
+                let notice = format!("SquirrelDisk © 2023–{} Adileo Barone. {}", current_year(), tr("Free software under the GNU AGPL 3.0, distributed without warranty. Back up important files before deleting them."));
+                y += wrapped(ui, Pos2::new(x0, y), w, &notice, font(11.5), theme.text_faint) + 6.0;
+                let link = tr("Read the license");
+                let lw = ui.painter().layout_no_wrap(link.to_string(), font(11.5), theme.text).size().x;
+                let lr = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(lw, 16.0));
+                let lresp = ui.interact(lr, Id::new("license-link"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                let lc = if lresp.hovered() { theme.text } else { theme.text_dim };
+                ui.painter().text(lr.left_top(), Align2::LEFT_TOP, link, font(11.5), lc);
+                ui.painter().line_segment([Pos2::new(lr.left(), lr.bottom()), Pos2::new(lr.right(), lr.bottom())], Stroke::new(1.0, with_alpha(lc, 0.6)));
+                if lresp.clicked() {
+                    super::app::open_url(&format!("https://{}/blob/main/LICENSE", crate::SOURCE_URL));
+                }
+                y += 22.0;
 
                 end_y = y - top + 16.0;
             });
@@ -757,6 +840,11 @@ impl App {
                 self.toasts.push(trf("Couldn't install the command: {error}", &[("error", &e)]), self.theme.danger);
             }
         }
+        if !s.sound {
+            if let Some(snd) = self.sounds.as_mut() {
+                snd.close();
+            }
+        }
         let changed = serde_json::to_string(&s).ok() != serde_json::to_string(&self.settings).ok();
         self.settings = s;
         if changed {
@@ -873,7 +961,8 @@ impl App {
         let mut browse = false;
         let list_rows = items.len().min(5);
         let show_secure = mode == 1 && local;
-        let height = 330.0 + list_rows as f32 * 44.0 + if caution { 36.0 } else { 0.0 } + if mode >= 2 { 52.0 } else { 0.0 } + if show_secure { 58.0 } else { 0.0 };
+        let for_good = mode == 1;
+        let height = 330.0 + list_rows as f32 * 44.0 + if caution { 36.0 } else { 0.0 } + if mode >= 2 { 52.0 } else { 0.0 } + if show_secure { 58.0 } else { 0.0 } + if for_good { 52.0 } else { 0.0 };
         // the modes stack on a narrow window (see one_column below)
         let height = height + if ctx.content_rect().width().min(640.0 + 32.0) - 32.0 - 56.0 < 400.0 { 2.0 * 62.0 } else { 0.0 };
         let bd = modal_frame(ctx, self.modal_opened, Vec2::new(640.0, height), &theme, |ui, card| {
@@ -895,6 +984,18 @@ impl App {
             mid.set_clip_rect(body.intersect(ui.clip_rect()));
             let top = body.top() + 8.0 - scroll;
             let mut y = top;
+            if for_good {
+                // nothing comes back from here: said first, so that a short
+                // window, where the rest scrolls, shows it too
+                let p = mid.painter();
+                let msg = tr("Deleted files can't be recovered, not even from the Trash. Keep a backup of anything you may need.");
+                let g = p.layout(msg.to_string(), font(11.5), theme.text, w - 46.0);
+                let r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, (g.size().y + 14.0).max(36.0)));
+                p.rect_filled(r, widgets::cr(8.0), with_alpha(theme.danger, 0.12));
+                widgets::draw_icon(p, Icon::Warning, Rect::from_center_size(Pos2::new(r.left() + 18.0, r.center().y), Vec2::splat(15.0)), theme.danger);
+                p.galley(Pos2::new(r.left() + 34.0, r.center().y - g.size().y / 2.0), g, theme.text);
+                y = r.bottom() + 8.0;
+            }
             for it in items.iter().take(5) {
                 let r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 40.0));
                 let p = mid.painter();
@@ -1158,6 +1259,20 @@ fn theme_swatch(ui: &mut Ui, r: Rect, t: &Theme, selected: bool, time: f64) -> e
     p.text(Pos2::new(rr.left() + 10.0, rr.bottom() - 13.0), Align2::LEFT_CENTER, t.name, bold(11.5), t.text);
     p.rect_stroke(rr, cr(12.0), Stroke::new(1.0 + 1.5 * s, lerp_color(with_alpha(t.stroke, 0.8), t.accent, s.max(h * 0.5))), egui::StrokeKind::Inside);
     resp
+}
+
+/// This year, for the copyright line (from the clock, so it never goes stale).
+fn current_year() -> i64 {
+    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64 / 86_400).unwrap_or(0);
+    // civil-from-days (Howard Hinnant)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    yoe + era * 400 + if m <= 2 { 1 } else { 0 }
 }
 
 #[cfg(test)]

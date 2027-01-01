@@ -113,6 +113,8 @@ To use a specific folder instead, set the `SQUIRRELDISK_CONFIG_DIR` environment 
 
 <p align="center"><img src="screenshots/dupes.png" alt="The duplicate finder comparing a folder, an external disk and a network share" width="820"></p>
 
+**Free up space.** Another tool scans a disk or a folder and lists the caches, logs, temporary files and build leftovers that apps make again, with their size. You choose what goes, and nothing is deleted without your confirmation. In the chart, what can be cleaned is striped.
+
 **Secure erase.** When you delete for good, you can have every file overwritten three times with zeros, ones and random data (DoD 5220.22-M) before it's removed. On SSDs some old data can survive; full-disk encryption protects it completely.
 
 **Safe by design.** System folders, your home folder, whole drives and other essential locations are protected. App and settings folders ask for an extra confirmation before anything happens. Programs, scripts and shortcuts found in a scan are never run: opening one shows it in your file manager instead.
@@ -225,6 +227,16 @@ The changes in this fork were written with the help of an AI coding assistant (C
 | Result | 11 commits: SMB 1/2/3 with encryption, small screens and touch, Android, packages for six Linux flavours, landscape and portrait layout tests, CI on every platform and the license viewer |
 
 Most of the tokens read are the same project context being re-read from the cache on every step, which is why that number is so much larger than the amount written.
+
+## Disclaimer
+
+SquirrelDisk is provided as is, without any warranty, as stated in sections 15 and 16 of the [license](LICENSE). You use it at your own risk.
+
+SquirrelDisk deletes files only when you confirm, never touches the places its safety rules protect, and moves files to the Trash unless you choose otherwise. Still:
+
+- **Files deleted permanently, or securely erased, can't be recovered**, not even from the Trash.
+- **Cleanup rules are a guide, not a guarantee.** A cache or a build folder may still hold something you need: look at what you select before deleting it.
+- **Keep a backup** of anything you may need before you free up space.
 
 ## License
 

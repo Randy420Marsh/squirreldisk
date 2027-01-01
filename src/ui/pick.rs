@@ -26,6 +26,11 @@ pub fn folder(_title: &str) -> Option<PathBuf> {
     Some(crate::android::SHARED_STORAGE.into())
 }
 
+/// Whether folders are picked in the app's own browser.
+pub fn in_app() -> bool {
+    cfg!(target_os = "android") || std::env::var_os("SQD_IN_APP_PICKER").is_some()
+}
+
 /// The folder browser in the app, and what the chosen folder is for.
 pub struct FolderPick {
     pub path: PathBuf,
@@ -107,7 +112,7 @@ impl App {
     /// SQD_IN_APP_PICKER=1 uses the app's own browser on the desktop too
     /// (to try it out).
     pub fn choose_folder(&mut self, dupes: bool) {
-        if cfg!(target_os = "android") || std::env::var_os("SQD_IN_APP_PICKER").is_some() {
+        if in_app() {
             #[cfg(target_os = "android")]
             let top = PathBuf::from(crate::android::SHARED_STORAGE);
             #[cfg(not(target_os = "android"))]

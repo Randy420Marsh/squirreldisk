@@ -72,6 +72,8 @@ pub struct Settings {
     /// Interface size on top of the automatic, window-driven scale
     /// (Ctrl + / Ctrl − / Ctrl 0).
     pub ui_scale: f32,
+    /// Stripes in the charts over what can be cleaned (see `cleanup`).
+    pub cleanup_stripes: bool,
 }
 
 impl Default for Settings {
@@ -94,6 +96,7 @@ impl Default for Settings {
             folder_menu: false,
             cli_offered: false,
             ui_scale: 1.0,
+            cleanup_stripes: true,
         }
     }
 }

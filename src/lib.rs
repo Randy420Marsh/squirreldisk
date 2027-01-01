@@ -6,9 +6,11 @@
 
 mod agent;
 mod android;
+mod cleanup;
 mod cli;
 mod delete;
 mod ipc;
+mod launchlog;
 mod rclone;
 mod safety;
 mod scan;

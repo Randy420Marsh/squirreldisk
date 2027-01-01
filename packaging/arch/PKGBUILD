@@ -2,7 +2,7 @@
 #   cd packaging/arch && makepkg -si
 # The version comes from Cargo.toml.
 pkgname=squirreldisk
-pkgver=2.6.2
+pkgver=2.7.1
 pkgrel=1
 pkgdesc='Disk usage analyzer with an animated sunburst (no-network fork)'
 arch=('x86_64' 'aarch64')

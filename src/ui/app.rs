@@ -80,6 +80,8 @@ pub struct Session {
     pub idx: Vec<u32>,
     pub watch_focus: Option<View>,
     pub expanding: Arc<AtomicBool>,
+    /// Progress of the last folder scanned again (see [`App::rescan`]).
+    pub rescan: Option<Arc<Progress>>,
     /// Last chart geometry (used by the demo director to aim at slices).
     pub geo: Option<super::sunburst::Geometry>,
     /// Free bytes on the scanned volume (disk scans only), refreshed periodically.
@@ -89,6 +91,8 @@ pub struct Session {
     /// scripts found in them (see [`crate::i18n::scripts_of`]).
     pub names_checked: usize,
     pub name_scripts: u32,
+    /// What can be cleaned in it (local scans): striped in the charts.
+    pub junk: super::cleanup::Junk,
 }
 
 /// Where the trail ends once the view is `view`: where it did, while the
@@ -144,16 +148,32 @@ impl Session {
             idx: Vec::new(),
             watch_focus: None,
             expanding: Arc::new(AtomicBool::new(false)),
+            rescan: None,
             geo: None,
             free_space: 0,
             free_at: Instant::now() - Duration::from_secs(60),
             names_checked: 0,
             name_scripts: 0,
+            junk: Default::default(),
         }
     }
 
     pub fn is_scanning(&self) -> bool {
         !self.progress.is_done()
+    }
+
+    /// A folder is being scanned again (the whole scan is over).
+    pub fn is_rescanning(&self) -> bool {
+        self.rescan.as_ref().is_some_and(|p| !p.is_done())
+    }
+
+    /// The scan running now, whole or of one folder.
+    pub fn live_progress(&self) -> Option<&Arc<Progress>> {
+        if self.is_scanning() {
+            Some(&self.progress)
+        } else {
+            self.rescan.as_ref().filter(|p| !p.is_done())
+        }
     }
 
     pub fn source(&self) -> Source {
@@ -256,6 +276,8 @@ pub enum Screen {
     Home,
     Session(usize),
     Dupes,
+    /// "Free up space" (see [`super::cleanup`]).
+    Cleanup,
 }
 
 pub struct DeleteItem {
@@ -335,6 +357,10 @@ pub enum Modal {
     Smb(Box<super::smb::SmbForm>),
     /// The licenses of the bundled fonts and crates, from Settings.
     Licenses { scroll: f32 },
+    /// macOS: before a scan, explains how to give Full Disk Access (asked
+    /// again at every scan until it is on). `checked`: when it was last tested.
+    #[cfg(target_os = "macos")]
+    FullDiskAccess { target: Target, checked: Instant },
 }
 
 /// Drives the animated Dock tile on macOS.
@@ -386,6 +412,9 @@ pub struct App {
     /// What preview the file under the context menu can have (its path
     /// and kind), so its first bytes are read once, not every frame.
     pub sniffed: Option<(String, Option<super::preview::Kind>)>,
+    /// The chart item under a still pointer: its key, where the pointer
+    /// settled and since when (the full-path tooltip shows after a pause).
+    pub path_tip: Option<(u64, Pos2, Instant)>,
     pub bin_rect: Rect,
     pub bin_open: bool,
     pub bin_bounce: f32,
@@ -428,6 +457,7 @@ pub struct App {
     pub scans: Arc<Mutex<crate::ipc::Scans>>,
     /// The duplicate finder, once opened.
     pub dupes: Option<super::dupes::DupesUi>,
+    pub cleanup: Option<super::cleanup::CleanupUi>,
 }
 
 const INTER: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
@@ -468,6 +498,11 @@ fn system_font_data(code: &str) -> Option<Arc<FontData>> {
         return Some(fd);
     }
     let (bytes, index) = crate::i18n::system_font(code)?;
+    // egui panics on a font it can't parse (#84): skip it, the text falls
+    // back to boxes instead of the app closing
+    if skrifa::FontRef::from_index(&bytes, index).is_err() {
+        return None;
+    }
     let shift = baseline_shift(&bytes, index);
     let mut fd = FontData::from_owned(bytes);
     fd.index = index;
@@ -489,8 +524,10 @@ pub fn install_fonts(ctx: &egui::Context, lang: &str, all_scripts: bool) {
     let mut codes: Vec<&str> = vec![lang];
     let mut seen = vec![crate::i18n::lang(lang).script];
     for l in crate::i18n::LANGS.iter() {
-        let windows_ja = all_scripts && cfg!(windows) && l.code == "ja";
-        if (all_scripts || name_scripts & l.script.bit() != 0) && (!seen.contains(&l.script) || windows_ja) {
+        // Windows has no font covering both Chinese and Japanese (Yu Gothic
+        // lacks simplified forms like 简, YaHei lacks some kana): load both
+        let windows_cjk = cfg!(windows) && l.script == crate::i18n::Script::Cjk && !codes.contains(&l.code);
+        if (all_scripts || name_scripts & l.script.bit() != 0) && (!seen.contains(&l.script) || windows_cjk) {
             seen.push(l.script);
             codes.push(l.code);
         }
@@ -507,8 +544,9 @@ pub fn install_fonts(ctx: &egui::Context, lang: &str, all_scripts: bool) {
     fonts.font_data.insert("inter-bold".into(), Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/Inter-SemiBold.ttf"))));
     fonts.font_data.insert("fredoka".into(), Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/Fredoka-SemiBold.ttf"))));
     let mut fallback: Vec<String> = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    // after egui's defaults: they cover Cyrillic/Greek with proper metrics,
-    // the system fonts then fill in CJK, Arabic, Indic scripts and Thai
+    // Inter itself covers Latin (Vietnamese included) and Cyrillic; after it come
+    // egui's defaults for Greek and symbols, then the system fonts for CJK,
+    // Arabic, Indic scripts and Thai
     fallback.extend(script_names);
     let mut prop = vec!["inter".to_string()];
     prop.extend(fallback.iter().cloned());
@@ -548,7 +586,7 @@ impl App {
         let mut app = App::bare(&cc.egui_ctx, settings, cc.gl.as_deref());
         refresh_rclone(&app.rclone, &cc.egui_ctx);
         app.ssh_hosts = scan::remote::ssh_config_hosts();
-        app.sounds = Some(Sounds::new());
+        app.sounds = Some(Sounds::new(Some(cc.egui_ctx.clone())));
         // `squirreldisk scan` asks this window before it scans by itself
         // (never the made-up disks of the demo)
         #[cfg(unix)]
@@ -569,12 +607,21 @@ impl App {
         // Ctrl +/−/0 drive `ui_scale` instead (see `auto_scale`)
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let theme = theme::by_name(&settings.theme);
+        if let Some(gl) = gl {
+            use eframe::glow::HasContext;
+            // SAFETY: plain queries on the context eframe just made current
+            let (vendor, renderer, version) = unsafe {
+                (gl.get_parameter_string(eframe::glow::VENDOR), gl.get_parameter_string(eframe::glow::RENDERER), gl.get_parameter_string(eframe::glow::VERSION))
+            };
+            crate::launchlog::line(&format!("OpenGL: {vendor} · {renderer} · {version}"));
+        }
         let (gl, gl_error) = match gl.map(SunburstGl::new) {
             Some(Ok(r)) => (Some(Arc::new(Mutex::new(r))), None),
             Some(Err(e)) => (None, Some(e)),
             None => (None, Some("no OpenGL context".into())),
         };
         if let Some(e) = gl_error.as_ref().filter(|_| !cfg!(test)) {
+            crate::launchlog::line(&format!("CPU rendering for the chart: {e}"));
             eprintln!("SquirrelDisk: falling back to CPU rendering: {e}");
         }
         App {
@@ -603,6 +650,7 @@ impl App {
             ctx_menu: None,
             preview: None,
             sniffed: None,
+            path_tip: None,
             bin_rect: Rect::NOTHING,
             bin_open: false,
             bin_bounce: 0.0,
@@ -629,6 +677,7 @@ impl App {
             #[cfg(unix)]
             scans: Default::default(),
             dupes: None,
+            cleanup: None,
             settings,
         }
     }
@@ -651,7 +700,7 @@ impl App {
             let due = |every: u64, d: &DockState| d.last.is_none_or(|l| now.duration_since(l).as_millis() as u64 >= every);
             let focus = match self.screen {
                 Screen::Session(i) => self.sessions.get(i).filter(|s| s.is_scanning()),
-                Screen::Home | Screen::Dupes => None,
+                Screen::Home | Screen::Dupes | Screen::Cleanup => None,
             };
             let scanning = focus.or_else(|| self.sessions.iter().find(|s| s.is_scanning()));
             let frame = if let Some(s) = scanning {
@@ -865,16 +914,43 @@ impl App {
                 return;
             }
         }
+        // on the cleanup screen, what is picked is what to clean
+        if self.screen == Screen::Cleanup {
+            if let Some(c) = self.cleanup.as_mut() {
+                c.target = Some(target.clone());
+            }
+            if self.sessions.iter().any(|s| s.target.same_place(&target)) {
+                return;
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if matches!(target, Target::Volume(_) | Target::Folder(_)) && !scan::demo::enabled() && !super::macos::has_full_disk_access() {
+            self.open_modal(Modal::FullDiskAccess { target, checked: Instant::now() });
+            return;
+        }
+        self.begin_session(target);
+    }
+
+    /// Starts (or restarts) the scan of `target`, with no questions asked.
+    pub fn begin_session(&mut self, target: Target) {
         if let Some(i) = self.sessions.iter().position(|s| s.target.same_place(&target)) {
+            // the cleanup screen shows the scan itself
+            let stay = self.screen == Screen::Cleanup;
             if self.sessions[i].is_scanning() {
-                self.screen = Screen::Session(i);
+                if !stay {
+                    self.screen = Screen::Session(i);
+                }
                 return;
             }
             self.sessions[i] = Session::new(target);
-            self.screen = Screen::Session(i);
+            if !stay {
+                self.screen = Screen::Session(i);
+            }
         } else {
             self.sessions.push(Session::new(target));
-            self.screen = Screen::Session(self.sessions.len() - 1);
+            if self.screen != Screen::Cleanup {
+                self.screen = Screen::Session(self.sessions.len() - 1);
+            }
         }
         self.sfx(Sfx::Blip);
     }
@@ -909,7 +985,7 @@ impl App {
     }
 
     /// Per-frame housekeeping for all sessions: watcher events, deletions, scan completion.
-    fn poll_sessions(&mut self) {
+    fn poll_sessions(&mut self, ctx: &egui::Context) {
         let mut sounds: Vec<Sfx> = Vec::new();
         let mut toasts: Vec<(String, Color32)> = Vec::new();
         let mut auth_needed: Option<(String, String)> = None;
@@ -962,6 +1038,10 @@ impl App {
                     flag.store(false, Ordering::Relaxed);
                 });
             }
+            // what can be cleaned: searched again once the tree is still
+            let busy = s.delete.as_ref().is_some_and(|d| !d.finished.load(Ordering::Relaxed)) || s.refreshing.load(Ordering::Relaxed) || s.expanding.load(Ordering::Relaxed);
+            let settled = s.was_done && s.progress.error.lock().unwrap().is_none() && s.source().is_local() && !scan::demo::enabled() && !busy;
+            s.junk.poll(&s.tree, settled, ctx);
             // deletion progress
             if let Some(d) = &s.delete {
                 let done: Vec<u32> = std::mem::take(&mut *d.completed.lock().unwrap());
@@ -1077,12 +1157,15 @@ impl App {
         self.direct(&ctx);
         self.marks.clear();
         self.debug_hooks(&ctx);
-        self.poll_sessions();
+        self.poll_sessions(&ctx);
         #[cfg(unix)]
         self.publish_scans();
         self.fonts_for_names(&ctx);
         self.update_dock(&ctx);
         self.auto_update();
+        if let Some(snd) = self.sounds.as_mut() {
+            snd.tick();
+        }
         if self.volumes_at.elapsed() > Duration::from_secs(5) && self.screen == Screen::Home {
             self.volumes = disks::list();
             self.volumes_at = Instant::now();
@@ -1102,6 +1185,7 @@ impl App {
         match self.screen {
             Screen::Home => self.home_ui(ui, screen),
             Screen::Dupes => self.dupes_ui(ui, screen),
+            Screen::Cleanup => self.cleanup_ui(ui, screen),
             Screen::Session(i) => {
                 if i < self.sessions.len() {
                     self.session_ui(ui, screen, i)
@@ -1128,6 +1212,13 @@ impl App {
         if open_settings && !matches!(self.modal, Some(Modal::Deleting { .. } | Modal::DupesRemoving { .. }) | Some(Modal::Settings)) {
             self.ctx_menu = None;
             self.open_modal(Modal::Settings);
+        }
+        // ⌘R (Ctrl+R elsewhere) scans the folder on screen again
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::R)) && self.modal.is_none() && !ctx.egui_wants_keyboard_input() {
+            if let Screen::Session(i) = self.screen {
+                self.ctx_menu = None;
+                self.rescan(i, self.sessions[i].view.node);
+            }
         }
         // Android's Back (the gesture or the button) arrives as BrowserBack
         let (esc, back) = ctx.input(|i| {
@@ -1156,6 +1247,8 @@ impl App {
                 self.drag = None;
             } else if self.screen == Screen::Dupes {
                 self.dupes_escape();
+            } else if self.screen == Screen::Cleanup {
+                self.cleanup_escape();
             } else if let Screen::Session(i) = self.screen {
                 if !self.sessions[i].go_up() {
                     self.screen = Screen::Home;
@@ -1174,14 +1267,14 @@ impl App {
 
         // repaint policy: redraw only while something moves, at most 60 times
         // a second (see FRAME), and poll slowly otherwise
-        let scanning = self.sessions.iter().any(|s| s.is_scanning() || s.delete.is_some())
+        let scanning = self.sessions.iter().any(|s| s.is_scanning() || s.delete.is_some() || s.is_rescanning())
             || self.dupes.as_ref().is_some_and(|d| d.is_scanning());
         let animating = self.drag.is_some()
             || !self.particles.is_empty()
             || self.toasts.moving()
             || match self.screen {
                 Screen::Session(i) => self.sessions.get(i).is_some_and(|s| if self.settings.chart_style == "treemap" { !s.treemap.settled } else { !s.anim.settled }),
-                Screen::Home | Screen::Dupes => false,
+                Screen::Home | Screen::Dupes | Screen::Cleanup => false,
             };
         // the hatch over collected items in the sunburst drifts slowly
         let hatch = match self.screen {
@@ -1217,6 +1310,7 @@ impl eframe::App for App {
         }
         let _ = &frame;
         self.place_window(&ctx, frame);
+        crate::launchlog::first_frame();
         self.frame_ui(ui);
     }
 
@@ -1336,39 +1430,117 @@ pub fn open_url(url: &str) {
     }
 }
 
+#[cfg_attr(target_os = "android", allow(unreachable_code))]
 fn os_launch(path: &str, reveal: bool) {
     #[cfg(target_os = "android")]
     return crate::android::open(path, reveal);
-    #[cfg_attr(target_os = "android", allow(unreachable_code))]
-    let mut cmd;
+    #[cfg(windows)]
+    {
+        // The shell's own calls take the path as it is. Explorer's command
+        // line doesn't: a quoted "/select,…" (as Rust writes it when the
+        // path has a space), a comma or a \\?\ prefix make it open Documents
+        // instead (#94). It is only the fallback.
+        let path = win_shell::plain_path(path);
+        std::thread::spawn(move || {
+            if !win_shell::open(&path, reveal) {
+                use std::os::windows::process::CommandExt;
+                let mut cmd = std::process::Command::new("explorer");
+                if reveal {
+                    cmd.raw_arg(format!("/select,\"{}\"", path.trim_end_matches('\\')));
+                } else {
+                    cmd.raw_arg(format!("\"{path}\""));
+                }
+                let _ = cmd.spawn();
+            }
+        });
+    }
     #[cfg(target_os = "macos")]
     {
-        cmd = std::process::Command::new("open");
+        let mut cmd = std::process::Command::new("open");
         if reveal {
             cmd.arg("-R");
         }
         cmd.arg(path);
-    }
-    #[cfg(windows)]
-    {
-        cmd = std::process::Command::new("explorer");
-        if reveal {
-            cmd.arg(format!("/select,{path}"));
-        } else {
-            cmd.arg(path);
-        }
+        let _ = cmd.spawn();
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        cmd = std::process::Command::new("xdg-open");
+        let mut cmd = std::process::Command::new("xdg-open");
         let p = std::path::Path::new(path);
         if reveal {
             cmd.arg(p.parent().unwrap_or(p));
         } else {
             cmd.arg(p);
         }
+        let _ = cmd.spawn();
     }
-    let _ = cmd.spawn();
+}
+
+/// Opening and revealing through the Windows shell.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod win_shell {
+    /// A local path as the shell expects it: backslashes, without the
+    /// `\\?\` prefix (`\\?\UNC\server\share` becomes `\\server\share`).
+    /// Web addresses are left alone.
+    pub fn plain_path(p: &str) -> String {
+        if p.contains("://") {
+            return p.to_string();
+        }
+        let p = p.replace('/', "\\");
+        if let Some(rest) = p.strip_prefix(r"\\?\UNC\") {
+            format!(r"\\{rest}")
+        } else if let Some(rest) = p.strip_prefix(r"\\?\") {
+            rest.to_string()
+        } else {
+            p
+        }
+    }
+
+    /// Opens `path` with its default program, or shows it selected in its
+    /// folder. False if the shell couldn't.
+    #[cfg(windows)]
+    pub fn open(path: &str, reveal: bool) -> bool {
+        use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+        use windows_sys::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems, ShellExecuteW};
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        // SAFETY: COM is set up and torn down on this (fresh) thread; every
+        // string is NUL-terminated and outlives the calls; the item list is
+        // freed once used.
+        unsafe {
+            let com = CoInitializeEx(std::ptr::null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32);
+            let ok = if reveal {
+                let item = ILCreateFromPathW(wide(path).as_ptr());
+                if item.is_null() {
+                    false
+                } else {
+                    let hr = SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0);
+                    ILFree(item);
+                    hr >= 0
+                }
+            } else {
+                let r = ShellExecuteW(std::ptr::null_mut(), wide("open").as_ptr(), wide(path).as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
+                r as isize > 32
+            };
+            if com >= 0 {
+                CoUninitialize();
+            }
+            ok
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn plain_paths() {
+            use super::plain_path;
+            assert_eq!(plain_path(r"\\?\C:\Program Files\A, B"), r"C:\Program Files\A, B");
+            assert_eq!(plain_path(r"\\?\UNC\nas\share\x"), r"\\nas\share\x");
+            assert_eq!(plain_path("C:/Users/me/x y"), r"C:\Users\me\x y");
+            assert_eq!(plain_path(r"\\nas\share"), r"\\nas\share");
+            assert_eq!(plain_path("https://example.com/a?b=c/d"), "https://example.com/a?b=c/d");
+        }
+    }
 }
 
 /// `ui_scale` after Ctrl + (`step` 0.1), Ctrl − (−0.1) or Ctrl 0 (0): in
