@@ -1,4 +1,4 @@
-//! The app icon: a squirrel holding a disk, in a teal tile with a mint rim.
+//! The app icon: a squirrel holding a hard drive, in a teal tile with a mint rim.
 //! The master is the drawing `assets/icon/icon.svg` and its 1024 px PNG
 //! (`icon-1024.png`); every other icon file, down to 16 px, is scaled from
 //! that one PNG by [`write_assets`]. The binary carries the 512 px copy for

@@ -16,7 +16,7 @@ every change in detail, with its date.
 
 - Merged upstream 2.7.0, without its updater, sponsor pictures and Apple
   signing script, and with this fork's changes kept.
-- A new logo and icon, a squirrel holding a disk (`assets/icon/`,
+- A new logo and icon, a squirrel holding a hard drive (`assets/icon/`,
   `src/icon.rs`), made for this fork. Every size is scaled from one master.
 - The home screen and "Free up space" fit narrow windows and touch screens
   (`src/ui/home.rs`, `src/ui/cleanup.rs`), with Finnish texts.

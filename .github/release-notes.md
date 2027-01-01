@@ -4,7 +4,7 @@ This is [Randy420Marsh/squirreldisk](https://github.com/Randy420Marsh/squirreldi
 
 ### New in 2.7.1
 
-- **A new logo: a squirrel holding a disk.** One high-resolution drawing, and every icon size is made from it.
+- **A new logo: a squirrel holding a hard drive.** One high-resolution drawing, and every icon size is made from it.
 - **Everything from SquirrelDisk 2.7.0** that fits a no-network build, listed below. Left out: the updater, the sponsor pictures, and Apple signing, which needs the original author's certificate.
 - The new "Free up space" screen also works on phones, small screens and touch, and in Finnish.
 

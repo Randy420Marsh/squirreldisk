@@ -4,6 +4,7 @@
     <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9d3c"/><stop offset="1" stop-color="#ee5f1c"/></linearGradient>
     <linearGradient id="tail" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffab45"/><stop offset="1" stop-color="#d94c14"/></linearGradient>
     <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#c3dbe6"/><stop offset="1" stop-color="#8fb3c6"/></linearGradient>
+    <linearGradient id="case" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9c0cc"/><stop offset="1" stop-color="#6b8999"/></linearGradient>
   </defs>
   <rect width="1024" height="1024" rx="232" fill="#04303a"/>
   <rect x="14" y="14" width="996" height="996" rx="218" fill="#5fe0cf"/>
@@ -26,12 +27,17 @@
   <ellipse cx="860" cy="362" rx="24" ry="19" fill="#3a1620"/>
   <circle cx="738" cy="342" r="35" fill="#3a1620"/>
   <circle cx="750" cy="329" r="12" fill="#fff"/>
-  <!-- disk -->
-  <circle cx="790" cy="628" r="128" fill="#04303a"/>
-  <circle cx="790" cy="628" r="114" fill="url(#plate)"/>
-  <circle cx="790" cy="628" r="42" fill="#04303a"/>
-  <circle cx="790" cy="628" r="20" fill="#ffc94d"/>
+  <!-- hard drive: case, screws, platter, actuator arm -->
+  <rect x="654" y="496" width="270" height="326" rx="40" fill="#04303a"/>
+  <rect x="668" y="510" width="242" height="298" rx="27" fill="url(#case)"/>
+  <g fill="#3d5a68"><circle cx="690" cy="532" r="9"/><circle cx="888" cy="532" r="9"/><circle cx="690" cy="786" r="9"/><circle cx="888" cy="786" r="9"/></g>
+  <circle cx="789" cy="630" r="106" fill="#04303a"/>
+  <circle cx="789" cy="630" r="93" fill="url(#plate)"/>
+  <circle cx="789" cy="630" r="30" fill="#04303a"/>
+  <circle cx="789" cy="630" r="14" fill="#c3dbe6"/>
+  <path fill="#ffc94d" stroke="#04303a" stroke-width="12" stroke-linejoin="round" d="M822 750 L820 668 L842 664 L884 738 A34 34 0 1 1 822 750 Z"/>
+  <circle cx="853" cy="753" r="13" fill="#04303a"/>
   <!-- arm -->
-  <path fill="none" stroke="#c9440f" stroke-width="82" stroke-linecap="round" stroke-linejoin="round" d="M606 560 C620 640 660 668 716 664"/>
-  <path fill="none" stroke="#ff8f34" stroke-width="62" stroke-linecap="round" stroke-linejoin="round" d="M606 556 C620 636 660 664 716 660"/>
+  <path fill="none" stroke="#c9440f" stroke-width="82" stroke-linecap="round" stroke-linejoin="round" d="M600 564 C596 660 630 728 704 738"/>
+  <path fill="none" stroke="#ff8f34" stroke-width="62" stroke-linecap="round" stroke-linejoin="round" d="M600 560 C596 656 630 724 704 734"/>
 </svg>
